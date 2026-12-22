@@ -4,7 +4,7 @@ A solar system you can take apart. Move, remove and add planets, stars, pulsars,
 
 ## Run
 
-Open `index.html`. It is one file (about 3.4 MB) and needs no internet connection.
+Open `index.html`. It is one file (about 3.4 MB) and works without an internet connection.
 
 You can also serve the folder:
 
@@ -31,11 +31,20 @@ node --test 'tests/*.test.mjs'
 | `src/forecast.js` | "Jump ahead", which runs in a worker |
 | `src/shaders.js`, `src/stage.js` | Drawing |
 | `src/app.js` | Controls, timeline, panels, share links |
+| `src/count.js` | Visitor counts |
 | `src/features.js` | Report, side-by-side view, challenges, tours, video |
 
 ## Publish
 
 Upload `index.html` to any static host. Share links keep the whole system in the part of the address after `#`, so no server is needed.
+
+## Visitor counts
+
+`SITE` in `src/count.js` holds the [GoatCounter](https://www.goatcounter.com) site code. If it is empty, the page counts nothing and contacts no other server.
+
+With a site code, the public page sends one visit, plus an event when someone runs a scenario, adds a library object, starts or solves a challenge, starts or finishes a tour, jumps ahead, opens the side-by-side view, records a video, takes a photo or copies a share link. It sends the feature name, screen width and the origin of the site the visitor came from. It never sends share-link contents or object names that people type.
+
+Nothing is counted on `localhost`, from a local file, or for browsers with "Do Not Track" or Global Privacy Control turned on.
 
 ## Simplifications
 

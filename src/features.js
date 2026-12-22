@@ -34,6 +34,7 @@ function runForecast(state, sizes, T, onP) {
   }); return { p, stop: () => kill?.() };
 }
 async function jump(years) {
+  Count.event('Jump ahead', years + ' years');
   if (job || intro.on) return; if (S.slow) endSlow(); const was = S.play; S.play = false; S.dir = 1; syncPlay(); flush(); if (!world.ok) world.prepare(); const P = world.P, state = world.save(), stamp = world.t, edits = S.edits;
   const bar = el('div', 'bar'), i = el('i'); bar.append(i); let stopped = false; const text = el('p', 'sub', 'Calculating every orbit, moon and collision.');
   card(`Jumping ${fmt(years, 4)} years ahead`, [text, bar], [['Cancel', () => closeCard()]], () => { stopped = true; job?.stop(); job = null; S.play = was; syncPlay(); });
@@ -51,7 +52,7 @@ function showReport(r, out, years) {
 
 /* ---------- Side-by-side view ---------- */
 const twin = { w: null, t0: 0, lab: [], X: new Float64Array(world.X.length), V: new Float64Array(world.V.length), par: [], sat: [] };
-function setSplit(on) { if (intro.on || on === !!stage.split) return; document.body.classList.toggle('split', on); stage.setSplit(on); for (const q of ['lib', 'logp']) $(q).querySelector('.ph').setAttribute('aria-expanded', !on); if (on) startTwin(); else { twin.w = null; twin.lab = []; } toast(on ? 'The original is on one side. Your version is on the other.' : 'Side-by-side view is off'); }
+function setSplit(on) { if (intro.on || on === !!stage.split) return; document.body.classList.toggle('split', on); stage.setSplit(on); for (const q of ['lib', 'logp']) $(q).querySelector('.ph').setAttribute('aria-expanded', !on); if (on) { Count.event('Side by side'); startTwin(); } else { twin.w = null; twin.lab = []; } toast(on ? 'The original is on one side. Your version is on the other.' : 'Side-by-side view is off'); }
 function startTwin() { const w = twin.w = new World(new Particles(1100, 500, 60)); twin.t0 = hist.list[0].t; Data.solarSystem(w, twin.t0); w.prepare(); twin.snaps = [{ t: w.t, s: w.save() }]; twin.gap = 256; twin.last = w.steps; twin.prev = w.t; twin.at = -1e9; stage.use(stage.twin); stage.buildParticles(w.P); stage.use(stage.main); }
 function stepTwin() {
   const w = twin.w; if (!w || hist.list[0].t !== twin.t0) return startTwin(); const to = world.t + S.dir * S.acc; if (to < w.t - .3) { let q = twin.snaps[0]; for (const s of twin.snaps) if (s.t <= to) q = s; w.load(q.s); twin.last = w.steps; } while (w.t > to + 1e-12) { w.collide = false; w.step(-1); w.collide = true; }
@@ -99,13 +100,14 @@ const CH = [
 ];
 let task = null;
 function challenge(c) {
+  if (task?.c !== c) Count.event('Challenge started', c.n);
   closeCard(); if (tour.on) tour.end(); reset(); S.touched.clear(); S.edits = 0; task = { c, since: null, w: el('p', 'chs', 'Not there yet.') }; showTask(); if (mobile()) tab(null);
 }
 function showTask(hint) { const c = task.c; card(c.n, [el('p', '', c.goal), ...(hint ? [el('p', 'note', c.hint)] : []), task.w], [...(hint ? [] : [['Hint', () => showTask(true)]]), ['Start again', () => challenge(c)]], () => { task = null; }); }
 function checkTask() {
   const c = task.c, r = c.check(); if (r !== true) { task.since = null; const t = typeof r === 'string' ? r : 'Not there yet.'; if (task.w.textContent !== t) task.w.textContent = t; return; } if (task.since === null || world.t < task.since) task.since = world.t; const h = world.t - task.since;
   if (h < c.hold) { task.w.textContent = `Yes. Hold it for ${fmt(Math.ceil(c.hold - h))} more year${Math.ceil(c.hold - h) === 1 ? '' : 's'}.`; return; }
-  const d = done(); d.add(c.k); try { localStorage.setItem('orrery.solved', JSON.stringify([...d])); } catch { } task = null; cardEnd = null; const next = CH.find(q => !d.has(q.k)); card('Solved', [el('p', 'verdict', c.n), el('p', 'sub', `You used ${S.edits} change${S.edits === 1 ? '' : 's'}. ${d.size} of ${CH.length} challenges solved.`)], [['Keep playing', closeCard], ...(next ? [['Next challenge', () => challenge(next), true]] : [])]);
+  const d = done(); d.add(c.k); Count.event('Challenge solved', c.n); try { localStorage.setItem('orrery.solved', JSON.stringify([...d])); } catch { } task = null; cardEnd = null; const next = CH.find(q => !d.has(q.k)); card('Solved', [el('p', 'verdict', c.n), el('p', 'sub', `You used ${S.edits} change${S.edits === 1 ? '' : 's'}. ${d.size} of ${CH.length} challenges solved.`)], [['Keep playing', closeCard], ...(next ? [['Next challenge', () => challenge(next), true]] : [])]);
 }
 
 /* ---------- Guided tours ---------- */
@@ -134,9 +136,9 @@ const TOURS = [
 ];
 const tour = {
   on: null, i: 0, t: 0, voice: false,
-  start(T) { closeCard(); if (task) task = null; if (S.slow) endSlow(); this.on = T; this.i = -1; this.keep = { ...S.ov }; if (mobile()) tab(null); this.next(); },
+  start(T) { Count.event('Tour started', T[0]); closeCard(); if (task) task = null; if (S.slow) endSlow(); this.on = T; this.i = -1; this.keep = { ...S.ov }; if (mobile()) tab(null); this.next(); },
   next() { const s = this.on[2][++this.i]; if (!s) return this.end(); this.t = 0; s[2](); S.play = true; syncPlay(); caption(); this.show(s); },
-  show(s) { const bar = el('div', 'bar'); this.bar = el('i'); bar.append(this.bar); const last = this.i === this.on[2].length - 1; card(this.on[0], [el('p', 'say', s[0]), bar], [[this.voice ? 'Voice off' : 'Read aloud', () => { this.voice = !this.voice; this.show(s); }], [last ? 'Finish' : 'Next', () => last ? closeCard() : this.next(), true]], () => this.end()); this.speak(s[0]); },
+  show(s) { const bar = el('div', 'bar'); this.bar = el('i'); bar.append(this.bar); const last = this.i === this.on[2].length - 1; card(this.on[0], [el('p', 'say', s[0]), bar], [[this.voice ? 'Voice off' : 'Read aloud', () => { this.voice = !this.voice; this.show(s); }], [last ? 'Finish' : 'Next', () => { if (!last) return this.next(); Count.event('Tour finished', this.on[0]); closeCard(); }, true]], () => this.end()); this.speak(s[0]); },
   speak(t) { if (!('speechSynthesis' in window)) return; speechSynthesis.cancel(); if (this.voice) { const u = new SpeechSynthesisUtterance(t.replace(/[“”]/g, '')); u.lang = 'en-GB'; u.rate = .98; speechSynthesis.speak(u); } },
   step(dt) { const s = this.on[2][this.i]; this.t += dt; const ready = !s[3] || s[3]() || this.t > 60, talk = this.voice && 'speechSynthesis' in window && speechSynthesis.speaking; this.bar.style.width = Math.min(this.t / s[1], 1) * 100 + '%'; if (this.t >= s[1] && ready && !talk && this.i < this.on[2].length - 1) this.next(); },
   end() { if (!this.on) return; this.on = null; Object.assign(S.ov, this.keep); if ('speechSynthesis' in window) speechSynthesis.cancel(); if (!$('card').hidden) { cardEnd = null; closeCard(); } },
@@ -147,7 +149,7 @@ const rec = { on: null };
 function record() {
   const b = $('pvid'); if (rec.on) { rec.on.stop(); return; } if (!cv.captureStream || !window.MediaRecorder) return toast('This browser cannot record video.', 4000);
   const type = ['video/mp4;codecs=avc1.640033', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)), stream = cv.captureStream(60); if (sound.on && sound.c) { const d = sound.c.createMediaStreamDestination(); sound.o.connect(d); stream.addTrack(d.stream.getAudioTracks()[0]); }
-  let r; try { r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 18e6 }); } catch { return toast('This browser cannot record video.', 4000); } const parts = [], t0 = performance.now(); rec.on = r; document.body.classList.add('rec'); r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
+  let r; try { r = new MediaRecorder(stream, { ...(type ? { mimeType: type } : {}), videoBitsPerSecond: 18e6 }); } catch { return toast('This browser cannot record video.', 4000); } const parts = [], t0 = performance.now(); rec.on = r; Count.event('Video'); document.body.classList.add('rec'); r.ondataavailable = e => { if (e.data.size) parts.push(e.data); };
   const tick = setInterval(() => { const s = Math.floor((performance.now() - t0) / 1000); b.textContent = `Stop (${s} s)`; if (s >= 60 && rec.on) r.stop(); }, 250); b.textContent = 'Stop (0 s)';
   r.onstop = () => { clearInterval(tick); rec.on = null; document.body.classList.remove('rec'); b.textContent = 'Record video'; stream.getTracks().forEach(t => t.stop()); const blob = new Blob(parts, { type: r.mimeType }); rec.last = { size: blob.size, type: blob.type }; if (!blob.size) return toast('The recording is empty. Please try again.', 4000); const a = el('a'); a.href = URL.createObjectURL(blob); a.download = 'orrery-' + Data.dateOf(world.t).text.replace(/ /g, '-').toLowerCase() + (blob.type.includes('mp4') ? '.mp4' : '.webm'); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('Video saved'); }; r.start(500);
 }
@@ -155,6 +157,7 @@ $('pvid').onclick = record;
 
 /* ---------- Menus and per-tick checks ---------- */
 menu($('mJump'), p => { for (const y of [10, 100, 1000]) mi(p, `${fmt(y, 4)} years`, y === 100 ? 'Then read a report of what happened.' : y === 1000 ? 'Takes up to a minute.' : '', () => jump(y)); });
+if (Count.on) $('privacy').hidden = false;
 menu($('mExp'), p => { p.append(el('p', 'mh', 'Guided tours')); for (const T of TOURS) mi(p, T[0], T[1], () => tour.start(T)); p.append(el('p', 'mh', 'Challenges')); const d = done(); for (const c of CH) mi(p, c.n, d.has(c.k) ? 'Solved' : '', () => challenge(c)); });
 function features() { if (task) checkTask(); }
 window.Orrery = { S, cam, world, stage, hist, scenario, SC, focus, select, remove, undo, redo, place, scrub, setRate, reset, pack, unpack, surface, edit, intro, advance, duplicate, autoOrbit, jump, setSplit, twin, challenge, CH, tour, TOURS, record, rec, ageStar, relations, features, temp, heat, get par() { return par; }, get task() { return task; } };
