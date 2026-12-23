@@ -1,0 +1,80 @@
+
+/* ============================================================
+   SKY STAGE - draws the sky for one observer at true scale, with its own set of bodies.
+   ============================================================ */
+const skyV = 'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}';
+const airFn = `uniform vec2 uTan;uniform mat3 uCamM;uniform vec3 uUp,uEast,uNorth,uL[4],uE[4],uRay,uMieC,uOz;uniform float uR,uMie;
+float chap(float X,float h,float c){float s=sqrt(X+h);if(c>=0.)return s/(s*c+1.)*exp(-h);float x0=sqrt(max(1.-c*c,0.))*(X+h);return 2.*sqrt(x0)*exp(min(X-x0,30.))-s/(1.-s*c)*exp(-h);}
+vec3 through(float h,float c){float q=uR/(uR+25.);vec3 o=uRay*8.*chap(uR/8.,h/8.,c)+uMieC*uMie*1.2*chap(uR/1.2,h/1.2,c)+uOz*15./sqrt(max(1.-q*q*(1.-c*c),.002));return exp(-max(o,vec3(0.)));}
+vec3 eye(vec2 u){return uCamM*normalize(vec3((u*2.-1.)*uTan,-1.));}`;
+/* Light scattered once by air and haze, plus a soft term for light scattered many times. */
+const airF = `precision highp float;varying vec2 vUv;${airFn}
+void main(){vec3 d=eye(vUv);float mu=dot(d,uUp);vec3 hz=normalize(d-uUp*mu+1e-6);mu=max(mu,.004);d=normalize(hz*sqrt(1.-mu*mu)+uUp*mu);float r0=uR+.05,L=sqrt(r0*r0*mu*mu+60.*(2.*r0+60.))-r0*mu;const int N=16;vec3 od=vec3(0.),s=vec3(0.);float a=0.;
+for(int i=0;i<N;i++){float b=float(i+1)/float(N);b=b*b*L;float t=(a+b)*.5,dt=b-a;a=b;float h=.05+t*mu+t*t*(1.-mu*mu)/(2.*r0),dr=exp(-h/8.),dm=exp(-h/1.2),dz=max(0.,1.-abs(h-25.)/15.);vec3 br=uRay*dr,bm=uMieC*uMie*dm,e=(br+bm*1.1+uOz*dz)*dt;vec3 T=exp(-od-e*.5);od+=e;vec3 n=normalize(uUp*r0+d*t);
+for(int k=0;k<4;k++){if(uE[k].r+uE[k].b<=0.)continue;float c=dot(n,uL[k]),v=dot(d,uL[k]);vec3 q=through(h,c);float pr=.0597*(1.+v*v),g=.76,pm=.0796*(1.-g*g)/pow(1.+g*g-2.*g*v,1.5);s+=uE[k]*T*dt*(q*(br*pr+bm*pm)+(br+bm*.7)*.0796*.55*mix(q,vec3(dot(q,vec3(.33))),.5)*smoothstep(-.12,.25,c));}}
+float m=max(s.r,max(s.g,s.b));gl_FragColor=vec4(s/(1.+.3*m),1.);}`;
+const groundF = `precision highp float;varying vec2 vUv;uniform sampler2D uT,uS;uniform float uTint,uBG,uPix,uIce,uDry,uHeat,uCity,uAir,uFlat,uTime,uSeed,uGl[4];uniform vec3 uLand,uIl;${airFn}${GLSL.noise}
+void main(){vec3 d=eye(vUv);float mu=dot(d,uUp);vec3 sky=texture2D(uS,vUv).rgb,T=through(.05,max(mu,0.));vec3 Tb=mix(vec3(dot(T,vec3(.3,.5,.2))),T,uTint);vec3 c=texture2D(uT,vUv).rgb*Tb*uBG+sky;
+for(int k=0;k<4;k++){if(uGl[k]<=0.)continue;float v=max(1.-dot(d,uL[k]),0.);c+=uE[k]*T*uGl[k]*(exp(-v*mix(9000.,900.,uAir))*.05+exp(-v*160.)*.003*(.3+uAir));}
+vec2 a=normalize(vec2(dot(d,uEast),dot(d,uNorth))+1e-6);float al=asin(clamp(mu,-1.,1.));vec3 il=uIl*.318;
+if(al<.15)for(int i=0;i<3;i++){if(i<2&&al<-.02)continue;float f=float(i),am=mix(.075,.018,f*.5)*(1.-uFlat*.93),fr=2.2+f*2.6;float hz=(uFlat>.5?0.:.012-f*.009)+am*max(0.,.35+.9*fbm(vec3(a*fr,uSeed+f*7.),5));float m=smoothstep(uPix,-uPix,al-hz);if(m<=0.)continue;
+vec3 land=uLand*(1.+.25*sn(vec3(a*fr*9.,al*40.+f)));
+if(i==2){float dn=max(hz+.012-al,.004);vec2 p=a/dn;float n=fbm(vec3(p*.35,uSeed),5),q=fbm(vec3(p*2.2,3.),4)*smoothstep(90.,8.,1./dn);land=uLand*(1.+.5*n+.28*q);if(uIce>0.)land=mix(land,vec3(.36,.41,.47)*(1.+.3*n+.12*q),uIce);land=mix(land,vec3(.27,.18,.11)*(1.+.5*n+.3*q),uDry);float cr=mix(.22,smoothstep(.07,.0,abs(n+q*.35)),smoothstep(45.,7.,1./dn));c=mix(c,land*il,m);c+=m*uHeat*(vec3(1.2,.24,.03)*cr*1.2+vec3(.3,.04,.0)*.3);}
+else{land=mix(land,vec3(.33,.38,.45),uIce*.9);land=mix(land,vec3(.25,.18,.12),uDry);float hazy=uAir*(i==0?.62:.34);c=mix(c,mix(land*il,sky,hazy)+uHeat*vec3(.25,.035,0.)*.35,m);}}
+if(uCity>0.&&al<0.&&al>-.04){float az=atan(a.x,a.y),w=.0035;vec2 g=vec2(az,al)/w,id=floor(g);float h=h11(id.x*3.7+id.y*91.3+uSeed);float on=step(.86,h)*smoothstep(-.03,-.008,al)*smoothstep(-.001,-.006,al)*smoothstep(.1,.35,sn(vec3(a*3.,9.))+.2);vec2 q=fract(g)-.5+(vec2(h11(id.x*1.7+id.y),h11(id.y*5.1+id.x))-.5)*.62;c+=vec3(1.,.66,.32)*on*exp(-dot(q,q)*max(14.,2.))*uCity*(.5+.5*h11(id.x+7.));}
+gl_FragColor=vec4(c,1.);}`;
+const realV = `attribute vec3 aC;attribute float aM;uniform float uPx,uLim;varying vec3 vC;void main(){float b=pow(10.,.4*(uLim-aM));vC=aC*min(.16+.34*pow(b,.42),3.4)*smoothstep(.6,1.6,b);gl_PointSize=b<.6?0.:uPx*(1.9+1.25*log(1.+b)*.62);gl_Position=b<.6?vec4(2.,2.,2.,1.):projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position.z=0.;}`;
+const realF = `precision highp float;varying vec3 vC;void main(){vec2 q=gl_PointCoord*2.-1.;float r=dot(q,q);if(r>1.)discard;gl_FragColor=vec4(vC*(exp(-r*7.)+.0*r),1.);}`;
+
+class SkyStage {
+  constructor(stage) {
+    const s = this.s = stage, a = () => Array.from({ length: 4 }, () => new V3()); this.ctx = s.context(); this.ctx.root.visible = false; this.fxm = new Map(); s.skyv = this;
+    const L = Sky.stars(document.getElementById('stars').textContent.trim()), g = new THREE.BufferGeometry(), p = new Float32Array(L.length * 3), c = p.slice(), m = new Float32Array(L.length);
+    L.forEach((q, i) => { p.set(q.dir, i * 3); c.set(starColor(Sky.heat(q.bv)).map(z => mix(z, 1, .45)), i * 3); m[i] = q.mag; }); g.setAttribute('position', new THREE.BufferAttribute(p, 3)); g.setAttribute('aC', new THREE.BufferAttribute(c, 3)); g.setAttribute('aM', new THREE.BufferAttribute(m, 1));
+    this.real = new THREE.Points(g, new THREE.ShaderMaterial({ vertexShader: realV, fragmentShader: realF, uniforms: { uPx: { value: 1 }, uLim: { value: 6 } }, blending: THREE.AdditiveBlending, depthTest: false, depthWrite: false, transparent: true })); this.real.renderOrder = -98; this.real.frustumCulled = false; this.ctx.root.add(this.real);
+    const u = this.u = { uTan: { value: new THREE.Vector2() }, uCamM: { value: new THREE.Matrix3() }, uUp: { value: new V3() }, uEast: { value: new V3() }, uNorth: { value: new V3() }, uL: { value: a() }, uE: { value: a() }, uRay: { value: new V3() }, uMieC: { value: new V3(1, 1, 1) }, uOz: { value: new V3() }, uR: { value: 6371 }, uMie: { value: .004 }, uGl: { value: [0, 0, 0, 0] }, uT: { value: null }, uS: { value: null }, uBG: { value: 1 }, uTint: { value: 1 }, uPix: { value: .001 }, uIce: { value: 0 }, uDry: { value: 0 }, uHeat: { value: 0 }, uCity: { value: 0 }, uAir: { value: 1 }, uFlat: { value: 0 }, uTime: s.t, uSeed: { value: 4.2 }, uLand: { value: new V3() }, uIl: { value: new V3() } };
+    const M = f => new THREE.ShaderMaterial({ vertexShader: skyV, fragmentShader: f, uniforms: u, depthTest: false, depthWrite: false }); this.airM = M(airF); this.gndM = M(groundF); this.airT = new THREE.WebGLRenderTarget(240, 150, { type: THREE.HalfFloatType, depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  }
+  flush() { const s = this.s, c = s.ctx; s.use(this.ctx); for (const id of [...s.views.keys()]) s.drop(id); s.clearFx(); this.fxm.clear(); s.use(c); }
+  size(w, h) {
+    const s = this.s, W = Math.max(2, Math.floor(w * s.pr)), H = Math.max(2, Math.floor(h * s.pr)); if (this.W === W && this.H === H && this.q === s.q) return; for (const t of [this.rt0, this.rt1, this.rt2, this.bloom]) t?.dispose(); this.W = W; this.H = H; this.q = s.q; const T = THREE.HalfFloatType;
+    this.rt0 = new THREE.WebGLRenderTarget(W, H, { type: T, samples: s.q.msaa, depthTexture: new THREE.DepthTexture(W, H, THREE.FloatType), depthBuffer: true }); this.rt1 = new THREE.WebGLRenderTarget(W, H, { type: T, depthBuffer: false }); this.rt2 = this.rt1.clone(); this.bloom = new UnrealBloomPass(new THREE.Vector2(W, H), .38, .6, 1); this.bloom.setSize(W, H); this.airT.setSize(240, Math.max(60, Math.round(240 * H / W)));
+  }
+  /* rect: [x, y, w, h] in page pixels. look: { az, alt, fov }. v: what the observer sees, from Sky.survey. */
+  draw(w, X, V, o, h, v, look, rect, dt, opt) {
+    const s = this.s, keep = {}, K = ['s', 'w', 'h', 'W', 'H', 'ox', 'oy', 'rt0', 'rt1', 'bloom', 'clock', 'time', 'simT', 'gw', 'split', 'exposure', 'fade', 'hook', 'rect']; for (const k of K) keep[k] = s[k]; const cam = s.cam, e = [...cam.matrixWorld.elements], cp = s.camPos, fov = cam.fov, asp = cam.aspect, ctx0 = s.ctx, mainFx = s.main === s.ctx ? s.fx : s.main.fx, Dm = s.D, Rm = s.Rd;
+    this.size(rect[2], rect[3]); s.use(this.ctx); Object.assign(s, { s: 1, w: rect[2], h: rect[3], W: this.W, H: this.H, ox: 0, oy: 0, rt0: this.rt0, rt1: this.rt1, bloom: this.bloom, gw: null, split: false, rect }); cam.fov = look.fov; cam.aspect = rect[2] / rect[3];
+    if (s.D.length < w.n * 3) s.D = new Float64Array(w.n * 3 + 60); s.D.set(X.subarray(0, w.n * 3)); s.Rd = [...w.R.subarray(0, w.n)]; s.lb = []; const dir = Sky.dirOf(o, look.az, look.alt); s.setCamera(o.pos, dir, Math.abs(look.alt) > 1.54 ? Sky.dirOf(o, look.az + (look.alt > 0 ? Math.PI : 0), 0) : o.up);
+    s.update(w, X, V, 0, dt, opt); this.light(w, h, o, v, opt); this.dress(w, h, v, s.h); this.mirror(w, X, h, mainFx, Dm, Rm, opt.main);
+    const flags = [s.stars, s.grid, s.bg, ...s.hz, ...s.hill].map(q => [q, q.visible]); for (const [q] of flags) q.visible = false; s.bg.visible = true; s.bg.material.uniforms.uK.value = 2.3 * clamp((this.lim - 4.6) / 1.9, 0, 1) * clamp((look.fov - 5) / 25, 0, 1); this.real.material.uniforms.uPx.value = s.pr; this.real.material.uniforms.uLim.value = this.lim; const vig = s.outM.uniforms.uVig.value; s.outM.uniforms.uVig.value = .18;
+    s.hook = r => { const u = this.u, t = Math.tan(cam.fov * Math.PI / 360); u.uTan.value.set(t * cam.aspect, t); u.uCamM.value.setFromMatrix4(cam.matrixWorld); u.uPix.value = 1.2 * cam.fov * Math.PI / 180 / this.H; s.fsq.material = this.airM; r.setRenderTarget(this.airT); s.fsq.render(r); u.uT.value = s.rt1.texture; u.uS.value = this.airT.texture; s.fsq.material = this.gndM; r.setRenderTarget(this.rt2); s.fsq.render(r); s.rt1 = this.rt2; };
+    s.render(); for (const [q, z] of flags) q.visible = z; s.outM.uniforms.uVig.value = vig; s.bg.material.uniforms.uK.value = 1; s.use(ctx0); for (const k of K) s[k] = keep[k]; cam.fov = fov; cam.aspect = asp; s.setCamera(cp, [-e[8], -e[9], -e[10]], [e[4], e[5], e[6]]);
+  }
+  light(w, h, o, v, opt) {
+    const m = w.meta[h], u = this.u, T = opt.surfT, x = m.key === 'earth', at = m.atm, k = at ? at[1] * (x ? clamp((T - 45) / 40, 0, 1) : 1) : 0, dust = opt.dust || 0; u.uUp.value.set(...o.up); u.uEast.value.set(...o.east); u.uNorth.value.set(...o.north); u.uR.value = Math.max(w.R[h] / Physics.KM, 60);
+    if (at && x) u.uRay.value.set(.0058, .0135, .0331).multiplyScalar(k); else u.uRay.value.set(...(at ? at[0] : [0, 0, 0])).multiplyScalar(.022 * k); u.uOz.value.set(.00065, .00188, .000085).multiplyScalar(x ? k : 0); u.uMie.value = k * (x ? .003 : .012) + (at ? dust * .22 + (x ? clamp((T - 330) / 90, 0, 1) * .02 : 0) : 0); const d = clamp(dust * 3, 0, 1); u.uMieC.value.set(1, mix(1, .72, d), mix(1, .45, d));
+    if (!x && at) u.uMieC.value.set(1, .82, .62); const air = this.air = k > .02 ? 1 : 0; let E = 3e-9, A = 3e-9, W = 0; const src = []; for (const q of v) { if (!(q.E > 0)) continue; const c = q.star ? (this.s.starL.find(z => z.i === q.i)?.c || [1, 1, 1]) : lin(w.meta[q.i].color || '#fff').map(z => mix(z, 1, .6)), top = (q.alt + Math.max(0, q.w * .45 - .01)) * 57.29578, g = q.E * Sky.ground(top, air); if (q.star && top > 0) W = Math.max(W, q.w - .03); E += g; A += g * (air ? Sky.adapt(top) : 1); src.push({ q, c, g }); }
+    if (opt.flash) { const g = opt.flash.E * Sky.ground(opt.flash.alt * 57.29578, air); E += g; A += g * 3; src.push({ q: opt.flash, c: [.8, .9, 1], g }); }
+    src.sort((a, b) => b.g - a.g); this.E = E; this.lim = Sky.faintest(E) * 1; if (!air) this.lim = Math.max(this.lim, E > .01 ? -2 : this.lim); const X = this.expo = 13 * Math.pow(Math.min(A, 1e4), -.57) / (1 + 4 * W); u.uIl.value.set(0, 0, 0);
+    for (let i = 0; i < 4; i++) { const z = src[i]; if (!z) { u.uE.value[i].set(0, 0, 0); u.uGl.value[i] = 0; continue; } u.uL.value[i].set(...z.q.dir); u.uE.value[i].set(...z.c).multiplyScalar(z.q.E * X / (1 + (z.q.star ? Math.max(0, z.q.w - .03) * 5 : 0))); u.uGl.value[i] = z.q.star ? clamp(z.q.w / .0093, .3, 3) : z.q.w > .02 ? .15 : .6; const warm = air && z.q.star ? clamp(1 - z.q.alt / .3, 0, 1) : 0; u.uIl.value.x += z.c[0] * z.g * X; u.uIl.value.y += z.c[1] * z.g * X * (1 - .22 * warm); u.uIl.value.z += z.c[2] * z.g * X * (1 - .38 * warm); }
+    u.uIl.value.multiplyScalar(1 / (1 + 4 * W)); const day = clamp((Math.log10(E) + 5) / 4, 0, 1); u.uBG.value = mix(1.55, .62, day); u.uTint.value = mix(.35, 1, day); u.uAir.value = air ? clamp(k + dust * 2, 0, 1) : 0; const gas = ['jupiter', 'saturn', 'uranus', 'neptune', 'gas', 'hotgas', 'venus'].includes(m.surf); u.uFlat.value = gas && m.surf !== 'venus' ? 1 : 0; const cl = lin(m.color || '#888'); u.uLand.value.set(...(x || m.surf === 'ocean' ? [.04, .046, .027] : cl.map(q => q * (gas ? .8 : .32))));
+    const water = x || m.surf === 'ocean'; u.uIce.value = water ? clamp((272 - T) / 24, 0, 1) : m.surf === 'icy' ? .8 : 0; u.uDry.value = water ? clamp((T - 322) / 50, 0, 1) : 0; u.uHeat.value = water ? Math.max(clamp((T - 900) / 500, 0, 1), clamp(Math.log10(Math.max(opt.heat?.(h) || 0, .01) / 3) / 1.8, 0, 1) * .7) : m.surf === 'lava' ? 1 : 0; u.uCity.value = x ? (opt.city || 0) * clamp((-4 - Math.log10(E)) / 2, 0, 1) * 1.6 : 0; u.uSeed.value = 4.2 + Math.round((o.lat + 90) * 3 + (o.lon + 180)) % 97;
+  }
+  /* Adjusts the finished bodies: hides the ground body, dims eclipsed ones, draws small ones by brightness. */
+  dress(w, h, v, H) {
+    const s = this.s, G = s.gl; let n = 0; const day = clamp((Math.log10(this.E) + 5) / 4, 0, 1); for (const p of s.views.get(w.meta[h].id)?.parts || []) p.visible = false;
+    for (const q of v) {
+      const m = w.meta[q.i], z = s.views.get(m.id); if (!z) continue; if (q.star && z.mesh) { const big = clamp(q.w / .09, 0, 1); z.mesh.material.uniforms.uPow.value *= mix(6, 1.5, big) * mix(.5, 1, day); z.cor.material.uniforms.uPow.value *= mix(.12, 1.5, clamp((q.cover - .9) * 10, 0, 1)) * (big > .3 ? 2 : 1); }
+      if (z.L && q.dim > .01) z.L.uLI.value.forEach(c => { const t = q.dim; c.set(c.x * (1 - t * .9), c.y * (1 - t * .975), c.z * (1 - t * .99)); });
+      const M = Sky.mag(q.E), b = 10 ** (.4 * (this.lim - M)); if (z.pix < 6 && b > .6 && m.kind !== 'bh' && n < 199) { const f = clamp((6 - z.pix) / 3, 0, 1), col = q.star ? starColor(m.T || 5772) : lin(m.color || '#fff').map(k => mix(k, 1, .35)), g = Math.min(.18 + .34 * Math.pow(b, .42), 3.2) * f * clamp((b - .6), 0, 1) * (q.star ? 2 : 1); G.p.set(q.dir.map(k => k * q.d * U), n * 3); G.c.set(col.map(k => k * g), n * 3); G.s[n++] = s.pr * Math.min(3 + 1.35 * Math.log(1 + b), 19); }
+    }
+    const gg = s.glints.geometry; gg.setDrawRange(0, n); for (const k of ['position', 'aC', 'aS']) gg.attributes[k].needsUpdate = true; this.vis = v;
+  }
+  /* Explosions are made for the enlarged main view, so each is copied here at its true size. */
+  mirror(w, X, h, list, D, R, main) {
+    const s = this.s; if (!main) return; const live = new Set(list); for (const [k, f] of this.fxm) if (!live.has(k)) { f.m.removeFromParent(); f.m.material.dispose(); this.fxm.delete(k); }
+    for (const f of list) { let g = this.fxm.get(f); if (!g) { const base = f.follow ? w.idx(f.follow) : -1; let b = base, q = 1e9; if (b < 0) for (let i = 0; i < w.n; i++) { const d = Math.hypot(...f.pos.map((z, k) => z - D[i * 3 + k])); if (d < q) { q = d; b = i; } } const big = f.far, r = big ? 1 : b >= 0 ? w.R[b] / R[b] : 1; g = { m: new THREE.Mesh(f.m.geometry, f.m.material.clone()), size: f.size * r, id: b >= 0 ? w.meta[b].id : null, off: b < 0 ? f.pos : f.follow ? f.pos.map(z => z * r) : f.pos.map((z, k) => (z - D[b * 3 + k]) * r), hide: b === h && !big }; g.m.material.uniforms.uTime = s.t; g.m.frustumCulled = false; g.m.renderOrder = 11; this.ctx.root.add(g.m); this.fxm.set(f, g); }
+      const i = g.id ? w.idx(g.id) : -1, u = g.m.material.uniforms, S = f.m.material.uniforms; if (i >= 0) g.at = g.off.map((z, k) => z + X[i * 3 + k]); else g.at ||= g.off; g.m.visible = !g.hide; g.m.position.set(...g.at.map((z, k) => (z - s.camPos[k]) * U)); u.uSize.value = g.size * U; u.uA.value = S.uA.value; u.uRingR.value = S.uRingR.value; }
+  }
+}
+window.OrrerySky = SkyStage;

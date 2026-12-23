@@ -6,9 +6,10 @@ const module = f => 'data:text/javascript;base64,' + Buffer.from(src('vendor/' +
 const maps = Object.fromEntries(readdirSync(new URL('./src/maps/', import.meta.url)).filter(f => f.endsWith('.webp')).map(f => [f.slice(0, -5), 'data:image/webp;base64,' + b64('maps/' + f)]));
 const tag = (id, body, type = '') => `<script${type && ` type="${type}"`} id="${id}">\n${body}\n</script>\n`;
 const html = src('head.html').replace('/*FONT*/', () => `@font-face{font-family:Geist;font-weight:100 900;font-display:swap;src:url(data:font/woff2;base64,${b64('vendor/geist.woff2')}) format("woff2")}`)
-  + tag('physics', src('physics.js')) + tag('data', src('data.js')) + tag('count', src('count.js')) + tag('forecast', src('forecast.js')) + tag('shaders', src('shaders.js')) + tag('earthmap', src('earthmap.js'))
+  + tag('physics', src('physics.js')) + tag('data', src('data.js')) + tag('sky', src('sky.js')) + tag('count', src('count.js')) + tag('forecast', src('forecast.js')) + tag('shaders', src('shaders.js')) + tag('earthmap', src('earthmap.js'))
+  + tag('stars', b64('stars/bright.bin'), 'text/plain') + '<!-- Star positions from d3-celestial.\n' + src('stars/LICENSE.txt') + '-->\n'
   + tag('maps', JSON.stringify(maps), 'application/json')
   + `<script type="importmap">${JSON.stringify({ imports: Object.fromEntries(Object.entries(vendor).map(([k, f]) => [k, module(f)])) })}</script>\n`
-  + tag('stage', src('stage.js'), 'module') + tag('app', src('app.js') + '\n' + src('features.js') + '\nboot();', 'module') + '</body></html>\n';
+  + tag('stage', src('stage.js') + '\n' + src('skystage.js'), 'module') + tag('app', src('app.js') + '\n' + src('features.js') + '\n' + src('skyview.js') + '\nboot();', 'module') + '</body></html>\n';
 writeFileSync(new URL('./index.html', import.meta.url), html);
 console.log('index.html', (html.length / 1e6).toFixed(2), 'MB');
